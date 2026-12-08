@@ -1,5 +1,5 @@
 {
-  "todo-api": false,
-  "payment-api": false,
-  "user-api": false
+  "todo-api": true,
+  "payment-api": true,
+  "user-api": true
 }
