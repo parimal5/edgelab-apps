@@ -1,0 +1,137 @@
+name: Build and publish Docker images
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_config:
+    name: Read deploy.json flags
+    runs-on: ubuntu-latest
+    outputs:
+      todo_api: ${{ steps.flags.outputs.todo_api }}
+      payment_api: ${{ steps.flags.outputs.payment_api }}
+      user_api: ${{ steps.flags.outputs.user_api }}
+    steps:
+      # Fetch deploy.json from the commit that triggered this workflow.
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Validate all flags explicitly so typos or string values fail with a
+      # useful message instead of silently publishing or skipping an image.
+      - name: Validate deploy.json and expose flags
+        id: flags
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! jq -e 'type == "object"' deploy.json >/dev/null; then
+            echo "::error::deploy.json must contain a JSON object."
+            exit 1
+          fi
+
+          for app in todo-api payment-api user-api; do
+            if ! jq -e --arg app "$app" 'has($app) and (.[$app] | type == "boolean")' deploy.json >/dev/null; then
+              echo "::error::deploy.json must define '$app' as true or false."
+              exit 1
+            fi
+
+            value="$(jq -r --arg app "$app" '.[$app]' deploy.json)"
+            case "$app" in
+              todo-api) output_name=todo_api ;;
+              payment-api) output_name=payment_api ;;
+              user-api) output_name=user_api ;;
+            esac
+
+            echo "$output_name=$value" >> "$GITHUB_OUTPUT"
+            echo "Deploy flag for $app: $value"
+          done
+
+  publish_todo_api:
+    name: Publish todo-api
+    needs: deploy_config
+    if: needs.deploy_config.outputs.todo_api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      # Use the source and Dockerfile belonging only to this application.
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Configure Docker Buildx for the multi-stage Dockerfile.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Authenticate using repository secrets; never put credentials in code.
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # This job is skipped unless deploy.json sets todo-api to true.
+      - name: Build and push todo-api
+        uses: docker/build-push-action@v6
+        with:
+          context: ./todo-api
+          push: true
+          tags: parimal5/edgelab-todo-api:v1
+
+  publish_payment_api:
+    name: Publish payment-api
+    needs: deploy_config
+    if: needs.deploy_config.outputs.payment_api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      # Use the source and Dockerfile belonging only to this application.
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Configure Docker Buildx for the multi-stage Dockerfile.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Authenticate using repository secrets; never put credentials in code.
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # This job is skipped unless deploy.json sets payment-api to true.
+      - name: Build and push payment-api
+        uses: docker/build-push-action@v6
+        with:
+          context: ./payment-api
+          push: true
+          tags: parimal5/edgelab-payment-api:v1
+
+  publish_user_api:
+    name: Publish user-api
+    needs: deploy_config
+    if: needs.deploy_config.outputs.user_api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      # Use the source and Dockerfile belonging only to this application.
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Configure Docker Buildx for the multi-stage Dockerfile.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Authenticate using repository secrets; never put credentials in code.
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # This job is skipped unless deploy.json sets user-api to true.
+      - name: Build and push user-api
+        uses: docker/build-push-action@v6
+        with:
+          context: ./user-api
+          push: true
+          tags: parimal5/edgelab-user-api:v1
